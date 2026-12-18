@@ -1,26 +1,110 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --brand-lime: #D9FF3A;
+  --brand-blue: #0245EC;
+  --ink: #000000;
+  --paper: #FFFFFF;
+    --folder-blue: #0245EC;
+  --folder-orange: #F25C22;
+  --folder-green: #0E7C66;
+  --folder-purple: #5E2B8A;
+  --folder-red: #E02424;
+  --folder-pink: #C23B7A;
+  --folder-yellow: #FFE11A;
+  --paper-pink: oklch(0.9 0.05 10);
+  --paper-cream: oklch(0.97 0.015 90);
+  --paper-yellow: oklch(0.94 0.09 98);
+  --stamp: oklch(0.52 0.2 25);
+  --paperclip: oklch(0.55 0.01 270);
+  --paper-line: oklch(0.65 0.08 245 / 0.35);
+  --paper-margin: oklch(0.6 0.18 20 / 0.45);
+  --desk-shade: oklch(0 0 0 / 0.12);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+  --color-brand-lime: var(--brand-lime);
+  --color-brand-blue: var(--brand-blue);
+  --color-ink: var(--ink);
+  --color-paper: var(--paper);
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --font-body: var(--font-space);
+  --font-display: var(--font-bubble);
+  --font-statement: var(--font-kaito);
+  --font-title: var(--font-sparky);
+  --font-note: var(--font-rony);
+
+    --color-folder-blue: var(--folder-blue);
+  --color-folder-orange: var(--folder-orange);
+  --color-folder-green: var(--folder-green);
+  --color-folder-purple: var(--folder-purple);
+  --color-folder-red: var(--folder-red);
+  --color-folder-pink: var(--folder-pink);
+  --color-folder-yellow: var(--folder-yellow);
+  --color-paper-pink: var(--paper-pink);
+  --color-paper-cream: var(--paper-cream);
+  --color-paper-yellow: var(--paper-yellow);
+  --color-stamp: var(--stamp);
+  --color-paperclip: var(--paperclip);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-space), system-ui, sans-serif;
+}
+
+/* Work section: case-file folders and papers */
+.folder { transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.folder:hover,
+.folder:focus-visible { transform: translateY(-26px); }
+.folder:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: 4px; border-radius: 16px; }
+.folder-body { box-shadow: 0 -10px 30px -12px oklch(0 0 0 / 0.55); }
+.folder-tab { box-shadow: 0 -6px 18px -10px oklch(0 0 0 / 0.5); }
+.side-tab { box-shadow: 0 8px 20px -12px oklch(0 0 0 / 0.6); }
+
+.paper-grain {
+  background-image:
+    radial-gradient(oklch(0 0 0 / 0.05) 1px, transparent 1px),
+    radial-gradient(oklch(1 0 0 / 0.08) 1px, transparent 1px);
+  background-size: 3px 3px, 5px 5px;
+  background-position: 0 0, 1px 2px;
+}
+.desk {
+  background: var(--desk-shade);
+  box-shadow: inset 0 2px 14px oklch(0 0 0 / 0.12);
+}
+.paper {
+  border-radius: 4px;
+  box-shadow: 0 18px 40px -18px oklch(0 0 0 / 0.55), 0 2px 4px oklch(0 0 0 / 0.12);
+  touch-action: pan-y;
+  user-select: none;
+}
+.paper-lined {
+  background-image:
+    linear-gradient(to right, transparent 40px, var(--paper-margin) 40px, var(--paper-margin) 41px, transparent 41px),
+    repeating-linear-gradient(to bottom, transparent 0, transparent 27px, var(--paper-line) 27px, var(--paper-line) 28px);
+  background-position: 0 0, 0 50px;
+}
+.receipt { border-radius: 2px 2px 0 0; }
+.receipt::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -8px;
+  height: 8px;
+  background: conic-gradient(from 135deg at top, var(--paper-yellow) 90deg, transparent 0) 0 0 / 14px 8px repeat-x;
+}
+.stamp { mix-blend-mode: multiply; opacity: 0.85; }
+
+/* thin scrollbar for the scrollable page in the open folder */
+.page-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.35) transparent;
+}
+.page-scroll::-webkit-scrollbar { width: 8px; }
+.page-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 8px;
 }

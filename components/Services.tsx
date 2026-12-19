@@ -2,53 +2,118 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useInView } from 'framer-motion'
-import { SERVICES, type Service } from './services'
+import { SERVICES, type Service } from './servicesData'
 
 const EASE: [number, number, number, number] = [0.2, 0.8, 0.2, 1]
 
-// Desktop composition: stacked 3D boxes like the poster.
-// left/top/width are percentages of the centered stage column.
-const BOX_LAYOUT = [
-  { left: 2, top: 4, width: 58, rotate: -2 },
-  { left: 24, top: 20, width: 60, rotate: 1.5 },
-  { left: 16, top: 36, width: 70, rotate: -1 },
-  { left: 0, top: 51, width: 86, rotate: 2 },
-]
-
-// Place each callout on whichever side has free space.
-const CARD_SIDE: ('left' | 'right')[] = ['right', 'left', 'left', 'right']
-const CARD_TOP = [6, 20, 34, 48]
-
-const MOBILE_BOX = [
-  { ml: '0%', width: '82%' },
-  { ml: '14%', width: '84%' },
-  { ml: '6%', width: '92%' },
-  { ml: '0%', width: '100%' },
-]
-
 const LIME = '#D9FF3A'
-const SIDE_DARK = '#05103F'
-const SIDE_MID = '#0A1E78'
 const FACE = '#1B55FF'
+const FACE_STROKE = '#08124f'
+const SIDE_STROKE = '#040c30'
+const SIDE_DARK = '#05103F'
 
-// All boxes share the same entrance timing, so they fall together once.
+/* ---------- The staircase, traced from the poster ---------- */
+
+type Pt = [number, number]
+
+// One shared drawing space. All four slabs are drawn inside it,
+// so they line up and overlap exactly like the poster.
+const VB = { x: 95, y: 0, w: 700, h: 900 }
+
+type SlabDef = {
+  face: Pt[] // the light front face (the one with the text)
+  depth: Pt // how far the slab is extruded (down and a little right)
+  side: string // colour of the dark thickness
+  text: { x: number; y: number; r: number; len: number; max: number }
+  anchor: Pt // where the leader line starts
+  card: 'left' | 'right' // which side the description box opens on
+  cardTop: number // % of the stage height
+}
+
+const SLABS: SlabDef[] = [
+  {
+    face: [[132, 184], [463, 31], [464, 105], [112, 265]],
+    depth: [46, 62],
+    side: '#0A1450',
+    text: { x: 295, y: 128, r: -24.6, len: 290, max: 64 },
+    anchor: [122, 226],
+    card: 'left',
+    cardTop: 46,
+  },
+  {
+    face: [[217, 256], [464, 77], [558, 108], [240, 338]],
+    depth: [29, 66],
+    side: '#0A1450',
+    text: { x: 372, y: 207, r: -35, len: 310, max: 58 },
+    anchor: [545, 112],
+    card: 'right',
+    cardTop: 4,
+  },
+  {
+    face: [[190, 358], [652, 162], [652, 259], [175, 477]],
+    depth: [32, 85],
+    side: '#0A1450',
+    text: { x: 410, y: 312, r: -26.4, len: 420, max: 92 },
+    anchor: [182, 418],
+    card: 'left',
+    cardTop: 48,
+  },
+  {
+    face: [[105, 625], [690, 256], [690, 438], [148, 768]],
+    depth: [50, 140],
+    side: '#141B6B',
+    text: { x: 425, y: 488, r: -31.9, len: 585, max: 128 },
+    anchor: [680, 345],
+    card: 'right',
+    cardTop: 28,
+  },
+]
+
+// convex hull of the face plus the face moved by `depth` = the visible thickness
+function hull(points: Pt[]): Pt[] {
+  const pts = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const cross = (o: Pt, a: Pt, b: Pt) =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+  const lower: Pt[] = []
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop()
+    lower.push(p)
+  }
+  const upper: Pt[] = []
+  for (const p of [...pts].reverse()) {
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop()
+    upper.push(p)
+  }
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)]
+}
+
+const toPoints = (pts: Pt[]) => pts.map((p) => p.join(',')).join(' ')
+
+const SHAPES = SLABS.map((s) => ({
+  face: toPoints(s.face),
+  side: toPoints(
+    hull([...s.face, ...s.face.map(([x, y]) => [x + s.depth[0], y + s.depth[1]] as Pt)]),
+  ),
+}))
+
+// slabs drop one after another
 const dropVariants = {
-  hidden: { y: -760, opacity: 0, rotate: -9 },
-  show: {
+  hidden: { y: -900, opacity: 0, rotate: -5 },
+  show: (i: number) => ({
     y: 0,
     opacity: 1,
     rotate: 0,
-    transition: { type: 'spring' as const, stiffness: 92, damping: 14, mass: 0.9 },
-  },
+    transition: {
+      type: 'spring' as const,
+      stiffness: 92,
+      damping: 14,
+      mass: 0.9,
+      delay: i * 0.22,
+    },
+  }),
 }
 
-// SVG geometry for a real 3D box (viewBox 1120 x 520):
-// A-B-C-D is the distorted front face; depth extends down-left showing two solid sides.
-const FACE_POINTS = '250,210 1010,30 1070,200 310,400'
-const LEFT_SIDE_POINTS = '250,210 310,400 255,475 195,285'
-const BOTTOM_SIDE_POINTS = '310,400 1070,200 1015,275 255,475'
-
-function useIsMobile(breakpoint = 1024) {
+function useIsMobile(breakpoint = 1180) {
   const [mobile, setMobile] = useState(false)
   useEffect(() => {
     const mq = window.matchMedia(`(max-width: ${breakpoint - 1}px)`)
@@ -85,68 +150,115 @@ function StageBackdrop() {
   )
 }
 
-/* ---------- The 3D box ---------- */
+/* ---------- One slab (face + thickness + text) ---------- */
 
-function BoxShape({ service }: { service: Service }) {
+function Slab({
+  index,
+  service,
+  active,
+  inView,
+  onEnter,
+  onLeave,
+  onClick,
+}: {
+  index: number
+  service: Service
+  active: boolean
+  inView: boolean
+  onEnter?: () => void
+  onLeave?: () => void
+  onClick: () => void
+}) {
+  const def = SLABS[index]
+  const text = service.ribbon.toUpperCase()
+  const n = text.length
+  const fontSize = Math.min(def.text.max, def.text.len / (n * 0.58))
+  const textLength = Math.min(def.text.len, n * 0.6 * fontSize)
+
   return (
-    <svg
-      viewBox="0 0 1120 520"
-      className="block h-auto w-full overflow-visible"
-      role="img"
-      aria-hidden
+    // drop-in (one after another)
+    <motion.div
+      custom={index}
+      variants={dropVariants}
+      initial="hidden"
+      animate={inView ? 'show' : 'hidden'}
+      className="pointer-events-none absolute inset-0"
+      style={{ zIndex: index + 1 }}
     >
-      {/* left side face (depth) */}
-      <polygon
-        points={LEFT_SIDE_POINTS}
-        fill={SIDE_MID}
-        stroke="#040c30"
-        strokeWidth={2.5}
-        strokeLinejoin="round"
-      />
-      {/* bottom/underside face (depth) */}
-      <polygon
-        points={BOTTOM_SIDE_POINTS}
-        fill={SIDE_DARK}
-        stroke="#040c30"
-        strokeWidth={2.5}
-        strokeLinejoin="round"
-      />
-      {/* crease where the two side faces meet */}
-      <line x1={310} y1={400} x2={255} y2={475} stroke="#02081f" strokeWidth={3} />
-      {/* front face */}
-      <polygon
-        points={FACE_POINTS}
-        fill={FACE}
-        stroke="#08124f"
-        strokeWidth={4}
-        strokeLinejoin="round"
-      />
-      {/* subtle highlight along the top edge */}
-      <line
-        x1={262}
-        y1={203}
-        x2={1000}
-        y2={36}
-        stroke="rgba(255,255,255,0.4)"
-        strokeWidth={3}
-      />
-      <text
-        transform="translate(660 208) rotate(-14)"
-        textAnchor="middle"
-        dominantBaseline="central"
-        textLength={690}
-        lengthAdjust="spacingAndGlyphs"
-        fontSize={118}
-        fill="#ffffff"
-        style={{
-          fontFamily: 'var(--font-title), sans-serif',
-          fontStyle: 'italic',
-          fontWeight: 700,
-        }}
+      {/* float while hovered */}
+      <motion.div
+        className="h-full w-full"
+        animate={active ? { y: [0, -12, 0], scale: 1.015 } : { y: 0, scale: 1 }}
+        transition={
+          active
+            ? {
+                y: { duration: 2.2, repeat: Infinity, ease: 'easeInOut' },
+                scale: { type: 'spring', stiffness: 260, damping: 18 },
+              }
+            : { duration: 0.3, ease: EASE }
+        }
       >
-        {service.ribbon.toUpperCase()}
-      </text>
-    </svg>
+        <svg
+          viewBox={`${VB.x} ${VB.y} ${VB.w} ${VB.h}`}
+          className="pointer-events-none block h-full w-full overflow-visible"
+        >
+          <g
+            role="button"
+            tabIndex={0}
+            aria-label={`${service.title}. ${service.description}`}
+            aria-expanded={active}
+            onPointerEnter={onEnter}
+            onPointerLeave={onLeave}
+            onFocus={onEnter}
+            onBlur={onLeave}
+            onClick={onClick}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onClick()
+              }
+            }}
+            className="outline-none focus-visible:[filter:drop-shadow(0_0_10px_#D9FF3A)]"
+            style={{ pointerEvents: 'auto', cursor: 'pointer' }}
+          >
+            {/* the thickness */}
+            <polygon
+              points={SHAPES[index].side}
+              fill={def.side}
+              stroke={SIDE_STROKE}
+              strokeWidth={2.5}
+              strokeLinejoin="round"
+            />
+            {/* the front face */}
+            <polygon
+              points={SHAPES[index].face}
+              fill={FACE}
+              stroke={active ? LIME : FACE_STROKE}
+              strokeWidth={active ? 4 : 3}
+              strokeLinejoin="round"
+            />
+            <text
+              aria-hidden
+              transform={`translate(${def.text.x} ${def.text.y}) rotate(${def.text.r})`}
+              textAnchor="middle"
+              dominantBaseline="central"
+              textLength={textLength}
+              lengthAdjust="spacingAndGlyphs"
+              fontSize={fontSize}
+              fill="#ffffff"
+              style={{
+                fontFamily: 'var(--font-title), sans-serif',
+                fontStyle: 'italic',
+                fontWeight: 700,
+                pointerEvents: 'none',
+              }}
+            >
+              {text}
+            </text>
+          </g>
+        </svg>
+      </motion.div>
+    </motion.div>
   )
 }
 
@@ -192,8 +304,8 @@ type LineData = {
 
 function DesktopServices() {
   const stageRef = useRef<HTMLDivElement>(null)
+  const compRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
-  const ribbonRefs = useRef<(HTMLDivElement | null)[]>([])
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [active, setActive] = useState<number | null>(null)
@@ -210,11 +322,6 @@ function DesktopServices() {
     leaveTimer.current = setTimeout(() => setActive(null), 150)
   }, [])
 
-  const click = useCallback((i: number) => {
-    if (leaveTimer.current) clearTimeout(leaveTimer.current)
-    setActive(i)
-  }, [])
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setActive(null)
@@ -226,31 +333,24 @@ function DesktopServices() {
     }
   }, [])
 
-  // Measure the box edge and the callout box to draw the leader line.
+  // Work out where the leader line starts (on the slab) and ends (on the description box).
   useLayoutEffect(() => {
     if (active === null) return
     const compute = () => {
       const stage = stageRef.current
-      const source = ribbonRefs.current[active]
+      const comp = compRef.current
       const card = cardRef.current
-      if (!stage || !source || !card) return
+      if (!stage || !comp || !card) return
       const sr = stage.getBoundingClientRect()
-      const rr = source.getBoundingClientRect()
-      const side = CARD_SIDE[active]
+      const cr = comp.getBoundingClientRect()
+      const def = SLABS[active]
 
-      const x1 = (side === 'right' ? rr.right - rr.width * 0.04 : rr.left + rr.width * 0.04) - sr.left
-      const y1 = rr.top + rr.height * 0.5 - sr.top
+      const x1 = cr.left - sr.left + ((def.anchor[0] - VB.x) / VB.w) * cr.width
+      const y1 = cr.top - sr.top + ((def.anchor[1] - VB.y) / VB.h) * cr.height
 
-      const cardX = side === 'right' ? card.offsetLeft : card.offsetLeft + card.offsetWidth
-      const cardY = card.offsetTop + card.offsetHeight * 0.38
-      setLine({
-        forIndex: active,
-        x1,
-        y1,
-        x2: cardX,
-        y2: cardY,
-        side,
-      })
+      const x2 = def.card === 'right' ? card.offsetLeft : card.offsetLeft + card.offsetWidth
+      const y2 = card.offsetTop + card.offsetHeight * 0.38
+      setLine({ forIndex: active, x1, y1, x2, y2, side: def.card })
     }
     const raf = requestAnimationFrame(compute)
     window.addEventListener('resize', compute)
@@ -262,74 +362,45 @@ function DesktopServices() {
 
   return (
     <>
-      <h2 className="sr-only">Services</h2>
       <div
         ref={stageRef}
         className="relative mr-auto ml-auto h-screen min-h-[700px] w-full overflow-hidden"
       >
         <StageBackdrop />
 
-        {/* top labels */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-center justify-between px-6 py-6 font-body text-[10px] uppercase tracking-[0.3em] text-white/75 md:px-12">
-          <span>What we do</span>
+        {/* hint */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-center justify-end px-6 py-6 font-body text-[10px] uppercase tracking-[0.3em] text-white/75 md:px-12">
           <span>Hover a box for details</span>
         </div>
 
-        {/* centered composition column */}
-        <div className="absolute inset-y-0 left-1/2 w-[min(64vw,1020px)] -translate-x-1/2">
-          {SERVICES.map((service, i) => {
-            const layout = BOX_LAYOUT[i % BOX_LAYOUT.length]
-            const isActive = active === i
-            return (
-              <motion.div
-                key={service.id}
-                variants={dropVariants}
-                initial="hidden"
-                animate={inView ? 'show' : 'hidden'}
-                className="absolute"
-                style={{
-                  left: `${layout.left}%`,
-                  top: `${layout.top}%`,
-                  width: `${layout.width}%`,
-                  zIndex: isActive ? 24 : i + 1,
-                }}
-              >
-                <motion.button
-                  type="button"
-                  aria-label={`${service.title}. ${service.description}`}
-                  aria-expanded={isActive}
-                  onPointerEnter={() => enter(i)}
-                  onPointerLeave={leave}
-                  onFocus={() => enter(i)}
-                  onBlur={leave}
-                  onClick={() => click(i)}
-                  className="block w-full cursor-pointer bg-transparent p-0 text-left outline-none focus-visible:drop-shadow-[0_0_18px_rgba(217,255,58,0.9)]"
-                >
-                  <motion.div
-                    className="relative"
-                    animate={isActive ? { y: [0, -10, 0], scale: 1.02 } : { y: 0, scale: 1 }}
-                    transition={
-                      isActive
-                        ? {
-                            y: { duration: 2.2, repeat: Infinity, ease: 'easeInOut' },
-                            scale: { type: 'spring', stiffness: 260, damping: 18 },
-                          }
-                        : { duration: 0.3, ease: EASE }
-                    }
-                  >
-                    <div
-                      ref={(el) => {
-                        ribbonRefs.current[i] = el
-                      }}
-                      style={{ transform: `rotate(${layout.rotate}deg)` }}
-                    >
-                      <BoxShape service={service} />
-                    </div>
-                  </motion.div>
-                </motion.button>
-              </motion.div>
-            )
-          })}
+        {/* heading (top left) */}
+        <div className="absolute left-6 top-24 z-20 w-[min(420px,26vw)] md:left-12">
+          <p className="font-body text-[10px] uppercase tracking-[0.3em] text-white/75">What we do</p>
+          <h2 className="mt-3 font-display text-[clamp(3.5rem,6vw,7rem)] leading-[0.95]">
+            Our
+            <br />
+            Services<span className="text-brand-lime">.</span>
+          </h2>
+        </div>
+
+        {/* the staircase: one drawing, four slabs on top of each other */}
+        <div
+          ref={compRef}
+          className="absolute inset-y-0 left-1/2 h-full -translate-x-1/2"
+          style={{ aspectRatio: `${VB.w} / ${VB.h}` }}
+        >
+          {SERVICES.slice(0, SLABS.length).map((service, i) => (
+            <Slab
+              key={service.id}
+              index={i}
+              service={service}
+              active={active === i}
+              inView={inView}
+              onEnter={() => enter(i)}
+              onLeave={leave}
+              onClick={() => enter(i)}
+            />
+          ))}
         </div>
 
         {/* leader line */}
@@ -382,18 +453,18 @@ function DesktopServices() {
               onFocus={() => enter(active)}
               onBlur={leave}
               className={`absolute z-30 w-[min(300px,23vw)] ${
-                CARD_SIDE[active] === 'right' ? 'right-[1.5%]' : 'left-[1.5%]'
+                SLABS[active].card === 'right' ? 'right-[1.5%]' : 'left-[1.5%]'
               }`}
-              style={{ top: `${CARD_TOP[active]}%` }}
+              style={{ top: `${SLABS[active].cardTop}%` }}
               initial={{
                 opacity: 0,
-                x: CARD_SIDE[active] === 'right' ? 26 : -26,
+                x: SLABS[active].card === 'right' ? 26 : -26,
                 scale: 0.96,
               }}
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{
                 opacity: 0,
-                x: CARD_SIDE[active] === 'right' ? 14 : -14,
+                x: SLABS[active].card === 'right' ? 14 : -14,
                 scale: 0.97,
                 transition: { duration: 0.15 },
               }}
@@ -401,7 +472,7 @@ function DesktopServices() {
             >
               <ServiceCard
                 service={SERVICES[active]}
-                rotate={CARD_SIDE[active] === 'right' ? 1.4 : -1.4}
+                rotate={SLABS[active].card === 'right' ? 1.4 : -1.4}
               />
             </motion.div>
           )}
@@ -411,7 +482,7 @@ function DesktopServices() {
   )
 }
 
-/* ---------- Mobile / tablet: stacked flow, tap to expand ---------- */
+/* ---------- Mobile / tablet: same staircase, tap a slab ---------- */
 
 function MobileServices() {
   const [active, setActive] = useState<number | null>(null)
@@ -421,58 +492,51 @@ function MobileServices() {
   return (
     <div ref={rootRef} className="relative z-10 overflow-hidden px-5 pb-24 pt-28">
       <StageBackdrop />
-      <div className="relative mb-10 flex items-center justify-between font-body text-[10px] uppercase tracking-[0.3em] text-white/75">
-        <span>What we do</span>
-        <span>Tap a box</span>
+      <div className="relative mb-10">
+        <p className="font-body text-[10px] uppercase tracking-[0.3em] text-white/75">What we do</p>
+        <h2 className="mt-3 max-w-full font-display text-[clamp(4.25rem,18vw,6.5rem)] leading-[0.95]">
+          Our
+          <br />
+          Services<span className="text-brand-lime">.</span>
+        </h2>
+        <p className="mt-5 font-body text-[10px] uppercase tracking-[0.3em] text-white/75">
+          Tap a box to see more
+        </p>
       </div>
 
-      <div className="relative space-y-5">
-        {SERVICES.map((service, i) => {
-          const isActive = active === i
-          const layout = MOBILE_BOX[i % MOBILE_BOX.length]
-          return (
-            <motion.div
-              key={service.id}
-              variants={dropVariants}
-              initial="hidden"
-              animate={inView ? 'show' : 'hidden'}
-              style={{ marginLeft: layout.ml, width: layout.width }}
-            >
-              <motion.button
-                type="button"
-                aria-label={`${service.title}. ${service.description}`}
-                aria-expanded={isActive}
-                onClick={() => setActive((a) => (a === i ? null : i))}
-                className="block w-full cursor-pointer bg-transparent p-0 text-left outline-none"
-                animate={isActive ? { y: [0, -7, 0] } : { y: 0 }}
-                transition={
-                  isActive
-                    ? { duration: 2.2, repeat: Infinity, ease: 'easeInOut' }
-                    : { duration: 0.3, ease: EASE }
-                }
-              >
-                <BoxShape service={service} />
-              </motion.button>
+      <div
+        className="relative mx-auto w-full max-w-[460px]"
+        style={{ aspectRatio: `${VB.w} / ${VB.h}` }}
+      >
+        {SERVICES.slice(0, SLABS.length).map((service, i) => (
+          <Slab
+            key={service.id}
+            index={i}
+            service={service}
+            active={active === i}
+            inView={inView}
+            onClick={() => setActive((a) => (a === i ? null : i))}
+          />
+        ))}
+      </div>
 
-              <AnimatePresence initial={false}>
-                {isActive && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.35, ease: EASE }}
-                    className="overflow-hidden"
-                  >
-                    <div className="mx-auto h-5 w-px" style={{ background: LIME }} />
-                    <div className="pt-1">
-                      <ServiceCard service={service} rotate={i % 2 ? -0.8 : 0.8} />
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+      <div className="relative mx-auto mt-8 max-w-[460px]">
+        <AnimatePresence mode="wait">
+          {active !== null && (
+            <motion.div
+              key={active}
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ duration: 0.3, ease: EASE }}
+            >
+              <div className="mx-auto h-5 w-px" style={{ background: LIME }} />
+              <div className="pt-1">
+                <ServiceCard service={SERVICES[active]} rotate={0.8} />
+              </div>
             </motion.div>
-          )
-        })}
+          )}
+        </AnimatePresence>
       </div>
     </div>
   )

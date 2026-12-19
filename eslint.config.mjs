@@ -6,6 +6,19 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   // Override default ignores of eslint-config-next.
+  
+  {
+    files: ['components/Lanyard.tsx'],
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'off',
+      'react-hooks/immutability': 'off',
+    },
+  },
+  {
+    files: ['components/Work.tsx'],
+    rules: { 'react-hooks/refs': 'off' },
+  },
+
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",

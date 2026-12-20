@@ -1,6 +1,6 @@
 'use client'
 
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 
 const items = [
   'React',
@@ -14,11 +14,13 @@ const items = [
 ]
 
 export default function Marquee() {
+  const reduce = useReducedMotion()
+
   return (
     <div className="absolute -bottom-2 -left-4 -right-4 z-20 -rotate-2 overflow-hidden border-y-2 border-ink bg-brand-lime py-3">
       <motion.div
         className="flex w-max font-display text-2xl text-ink md:text-4xl"
-        animate={{ x: ['0%', '-50%'] }}
+        animate={reduce ? undefined : { x: ['0%', '-50%'] }}
         transition={{ duration: 28, repeat: Infinity, ease: 'linear' }}
       >
         {[...items, ...items].map((t, i) => (

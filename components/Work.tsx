@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
-import { AnimatePresence, motion } from 'framer-motion'
+import { LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import { WORK, type FolderTone, type WorkProject } from './projects'
 
 const EASE: [number, number, number, number] = [0.2, 0.8, 0.2, 1]
@@ -22,7 +22,6 @@ const STEP = 62
 const BODY_H = 300
 
 const toneOf = (p: WorkProject) => TONE[p.tone]
-const coverOf = (p: WorkProject) => p.cover ?? p.images?.[0]
 const isRemote = (src: string) => src.startsWith('http')
 
 function useIsMobile(breakpoint = 768) {
@@ -60,7 +59,6 @@ function FolderStack({
       {WORK.map((p, i) => {
         const tabLeft = `${4 + (i % 6) * 15}%`
         const isFront = i === n - 1
-        const cover = coverOf(p)
         // when one is clicked: it lifts and tilts, the others drop away
         const state = leavingId ? (leavingId === p.id ? 'picked' : 'away') : 'rest'
 
@@ -68,17 +66,27 @@ function FolderStack({
           <motion.div
             key={p.id}
             className="pointer-events-none absolute inset-x-0"
-            style={{ top: i * STEP, zIndex: i + 1, height: TAB_H + BODY_H }}
+            style={{
+              top: i * STEP,
+              zIndex: leavingId === p.id ? 50 : i + 1,
+              height: TAB_H + BODY_H,
+            }}
             variants={{
               rest: { y: 0, opacity: 1, rotateX: 0, scale: 1 },
               picked: {
-                y: -30,
+                y: [0, -58, -78],
                 opacity: 1,
-                rotateX: -10,
-                scale: 1.04,
-                transition: { duration: 0.5, ease: EASE },
+                rotateX: [0, -46, 0],
+                scale: [1, 1.03, 1.055],
+                transition: { duration: 0.72, times: [0, 0.42, 1], ease: EASE },
               },
-              away: { y: 180, opacity: 0, transition: { duration: 0.4, ease: EASE } },
+              away: {
+                y: 150,
+                opacity: 0,
+                rotateX: -18,
+                scale: 0.96,
+                transition: { duration: 0.4, ease: EASE },
+              },
             }}
             initial={false}
             animate={state}
@@ -91,53 +99,47 @@ function FolderStack({
             >
               {/* tab */}
               <span
-                className={`folder-tab pointer-events-auto absolute top-0 flex h-[44px] items-center gap-2 rounded-t-xl px-4 font-title text-[15px] ${toneOf(p)}`}
+                className={`folder-tab pointer-events-auto absolute top-0 flex h-[44px] items-center gap-2 rounded-t-xl border-2 border-b-0 border-ink px-4 font-title text-[15px] ${toneOf(p)}`}
                 style={{ left: tabLeft }}
               >
                 <span className="opacity-60">{p.code}</span>
                 <span>{p.title}</span>
               </span>
 
-              {/* body: the project picture (falls back to the folder color) */}
-              <span
-                className={`folder-body pointer-events-auto absolute inset-x-0 bottom-0 block overflow-hidden rounded-2xl ${toneOf(p)}`}
+              {/* body: colored folder with grain + a large index numeral */}
+              <motion.span
+                layout={leavingId === p.id}
+                layoutId={leavingId === p.id ? 'work-folder-shell' : undefined}
+                transition={{ layout: { duration: 0.62, ease: EASE } }}
+                className={`folder-body pointer-events-auto absolute inset-x-0 bottom-0 block overflow-hidden rounded-2xl border-2 border-ink ${toneOf(p)}`}
                 style={{ height: BODY_H + 2 }}
               >
-                {cover ? (
-                  <Image
-                    src={cover}
-                    alt=""
-                    fill
-                    sizes="(max-width: 1024px) 100vw, 900px"
-                    unoptimized={isRemote(cover)}
-                    className="object-cover object-top"
-                  />
-                ) : (
-                  <span className="paper-grain absolute inset-0" />
-                )}
+                <span className="paper-grain absolute inset-0" aria-hidden="true" />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -bottom-6 right-1 select-none font-title text-[9.5rem] leading-none opacity-15 md:text-[12.5rem]"
+                >
+                  {p.code}
+                </span>
 
-                <span className="absolute inset-x-6 top-3 flex items-center justify-between gap-3 font-body text-[10px] uppercase tracking-[0.2em]">
-                  <span className={`rounded-full px-3 py-1 ${toneOf(p)}`}>
+                <span className="absolute inset-x-5 top-3 flex items-center justify-between gap-3 font-body text-[10px] uppercase tracking-[0.2em]">
+                  <span className="rounded-full border-2 border-current/40 px-3 py-1">
                     Case {p.code} · {p.kind}
                   </span>
-                  <span className={`rounded-full px-3 py-1 ${toneOf(p)}`}>{p.year}</span>
+                  <span className="rounded-full border-2 border-current/40 px-3 py-1">{p.year}</span>
                 </span>
 
                 {isFront && (
-                  <span className="absolute inset-x-6 bottom-6 flex items-end justify-between gap-6">
-                    <span
-                      className={`block rounded-2xl px-5 py-3 font-title text-4xl leading-none md:text-6xl ${toneOf(p)}`}
-                    >
+                  <span className="absolute inset-x-5 bottom-6 flex items-end justify-between gap-6">
+                    <span className="block rounded-2xl border-2 border-ink bg-paper-cream px-5 py-3 font-title text-4xl leading-none text-ink shadow-[4px_4px_0_0_#000] md:text-6xl">
                       {p.title}
                     </span>
-                    <span
-                      className={`hidden rounded-full px-3 py-1 font-body text-[11px] uppercase tracking-[0.18em] md:block ${toneOf(p)}`}
-                    >
+                    <span className="hidden rounded-full border-2 border-ink bg-paper-cream px-3 py-1 font-body text-[11px] font-semibold uppercase tracking-[0.18em] text-ink shadow-[2px_2px_0_0_#000] md:block">
                       Pick a tab to open
                     </span>
                   </span>
                 )}
-              </span>
+              </motion.span>
             </button>
           </motion.div>
         )
@@ -292,22 +294,23 @@ function Desk({ project }: { project: WorkProject }) {
 
 function ProjectPage({
   project,
-  delay,
+  reveal,
   onClose,
 }: {
   project: WorkProject
-  delay: number
+  reveal: boolean
   onClose: () => void
 }) {
-  const images = project.images ?? (project.cover ? [project.cover] : [])
+  const images = project.images ?? []
   const fit = project.fit ?? 'cover'
+  const reduce = useReducedMotion()
 
   return (
     <motion.div
       className="page-scroll order-first max-h-[85vh] overflow-y-auto rounded-xl bg-paper-cream text-ink md:order-none md:h-full md:max-h-none md:overscroll-contain"
-      initial={{ opacity: 0, x: 30 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ duration: 0.5, delay, ease: EASE }}
+      initial={false}
+      animate={reveal ? { opacity: 1, x: 0 } : { opacity: 0, x: 30 }}
+      transition={{ duration: reduce ? 0 : 0.45, ease: EASE }}
     >
       {/* sticky bar: always visible while you scroll the photos */}
       <div className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b-2 border-ink/10 bg-paper-cream/95 px-5 py-3 backdrop-blur md:px-7">
@@ -408,52 +411,63 @@ function ProjectPage({
 
 /* ---------- Folder cover that swings open ---------- */
 
-function Cover({ project, onDone }: { project: WorkProject; onDone: () => void }) {
-  const cover = coverOf(project)
+function Cover({
+  project,
+  swing,
+  reduce,
+  onDone,
+}: {
+  project: WorkProject
+  swing: boolean
+  reduce: boolean
+  onDone: () => void
+}) {
   return (
-    <motion.div
-      className="pointer-events-none absolute inset-0 z-30"
+    <motion.span
+      layout
+      layoutId="work-folder-shell"
+      className="pointer-events-none absolute inset-0 z-30 block"
       style={{ transformOrigin: 'left center', transformStyle: 'preserve-3d' }}
-      initial={{ rotateY: 0, opacity: 1 }}
-      animate={{ rotateY: -168, opacity: [1, 1, 0] }}
+      initial={false}
+      animate={swing ? { rotateY: -170, opacity: [1, 0.96, 0, 0] } : { rotateY: 0, opacity: 1 }}
       transition={{
-        rotateY: { duration: 1.1, delay: 0.45, ease: [0.65, 0, 0.35, 1] },
-        opacity: { duration: 1.1, delay: 0.45, times: [0, 0.8, 1] },
+        layout: { duration: reduce ? 0 : 0.62, ease: EASE },
+        rotateY: swing
+          ? { duration: reduce ? 0 : 0.95, delay: reduce ? 0 : 0.02, ease: [0.65, 0, 0.35, 1] }
+          : { duration: 0 },
+        opacity: swing
+          ? { duration: reduce ? 0 : 0.95, delay: reduce ? 0 : 0.02, times: [0, 0.75, 0.92, 1] }
+          : { duration: 0 },
       }}
-      onAnimationComplete={onDone}
+      onAnimationComplete={() => {
+        if (swing) onDone()
+      }}
     >
-      {/* front of the cover */}
-      <div
-        className={`absolute inset-0 overflow-hidden rounded-2xl ${toneOf(project)}`}
+      {/* front of the cover: colored folder, no photo */}
+      <span
+        className={`absolute inset-0 block overflow-hidden rounded-2xl border-2 border-ink ${toneOf(project)}`}
         style={{ backfaceVisibility: 'hidden' }}
       >
-        {cover ? (
-          <Image
-            src={cover}
-            alt=""
-            fill
-            sizes="(max-width: 1024px) 100vw, 1100px"
-            unoptimized={isRemote(cover)}
-            className="object-cover object-top"
-          />
-        ) : (
-          <div className="paper-grain absolute inset-0" />
-        )}
-        <div className="absolute inset-x-6 bottom-6">
-          <span
-            className={`inline-block rounded-2xl px-5 py-3 font-title text-4xl leading-none md:text-6xl ${toneOf(project)}`}
-          >
+        <span className="paper-grain absolute inset-0" aria-hidden="true" />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-6 right-1 select-none font-title text-[9.5rem] leading-none opacity-15 md:text-[12.5rem]"
+        >
+          {project.code}
+        </span>
+        <span className="absolute inset-x-6 bottom-6 block">
+          <span className="inline-block rounded-2xl border-2 border-ink bg-paper-cream px-5 py-3 font-title text-4xl leading-none text-ink shadow-[4px_4px_0_0_#000] md:text-6xl">
             {project.title}
           </span>
-        </div>
-      </div>
+        </span>
+      </span>
 
       {/* inside of the cover (seen while it swings) */}
-      <div
-        className={`paper-grain absolute inset-0 rounded-2xl ${toneOf(project)}`}
+      <span
+        className={`paper-grain absolute inset-0 block rounded-2xl border-2 border-ink ${toneOf(project)}`}
         style={{ transform: 'rotateY(180deg)', backfaceVisibility: 'hidden' }}
       />
-    </motion.div>
+    </motion.span>
   )
 }
 
@@ -469,22 +483,33 @@ function OpenFolder({
   onClose: () => void
 }) {
   const [first] = useState(project) // the folder that was clicked
+  const reduce = useReducedMotion()
+  const [morphDoneState, setMorphDoneState] = useState(false)
+  const [swingState, setSwingState] = useState(false)
+  const [revealState, setRevealState] = useState(false)
   const [coverGone, setCoverGone] = useState(false)
+  const morphDone = !!reduce || morphDoneState
+  const swing = !!reduce || swingState
+  const reveal = !!reduce || revealState
+
+  useEffect(() => {
+    if (reduce) return
+    const timers = [
+      setTimeout(() => setMorphDoneState(true), 620),
+      setTimeout(() => setSwingState(true), 760),
+      setTimeout(() => setRevealState(true), 1020),
+    ]
+    return () => timers.forEach(clearTimeout)
+  }, [reduce])
 
   return (
-    <motion.div
-      key="open"
-      initial={{ opacity: 0, y: 70, rotateX: 16 }}
-      animate={{ opacity: 1, y: 0, rotateX: 0 }}
-      exit={{ opacity: 0, y: 60 }}
-      transition={{ duration: 0.6, ease: EASE }}
-      style={{ transformPerspective: 2200 }}
-      className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]"
-    >
+    <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
       {/* side tabs: pick another project (top row on mobile) */}
       <nav
         aria-label="Case files"
-        className="order-first flex gap-2 overflow-x-auto pb-1 md:order-last md:flex-col md:overflow-visible md:pt-16"
+        className={`order-first flex gap-2 overflow-x-auto pb-1 transition-all duration-500 motion-reduce:transition-none md:order-last md:flex-col md:overflow-visible md:pt-16 ${
+          morphDone ? 'translate-x-0 opacity-100' : 'pointer-events-none translate-x-4 opacity-0'
+        }`}
       >
         {WORK.map((p) => {
           const active = p.id === project.id
@@ -507,18 +532,28 @@ function OpenFolder({
       {/* the folder */}
       <div className="relative pt-[44px]">
         <span
-          className={`absolute left-6 top-0 flex h-[46px] items-center gap-2 rounded-t-xl px-4 font-title text-[15px] ${toneOf(project)}`}
+          className={`absolute left-6 top-0 flex h-[46px] items-center gap-2 rounded-t-xl border-2 border-b-0 border-ink px-4 font-title text-[15px] transition-opacity duration-300 motion-reduce:transition-none ${toneOf(project)} ${
+            morphDone ? 'opacity-100' : 'opacity-0'
+          }`}
         >
           <span className="opacity-60">{project.code}</span>
           <span>{project.title}</span>
         </span>
 
         <div
-          className={`paper-grain relative rounded-2xl p-3 md:p-4 ${toneOf(project)}`}
+          className={`relative rounded-2xl border-2 p-3 transition-colors duration-200 motion-reduce:transition-none md:p-4 ${
+            morphDone
+              ? `paper-grain border-ink ${toneOf(project)}`
+              : 'border-transparent bg-transparent'
+          }`}
           style={{ perspective: 2400 }}
         >
           {/* two pages */}
-          <div className="grid gap-3 md:h-[720px] md:grid-cols-2 md:grid-rows-[minmax(0,1fr)]">
+          <div
+            className={`grid gap-3 md:h-[720px] md:grid-cols-2 md:grid-rows-[minmax(0,1fr)] ${
+              morphDone ? 'visible' : 'invisible'
+            }`}
+          >
             {/* left page: papers */}
             <div className="desk relative min-h-[420px] rounded-xl p-3 md:min-h-0 md:overflow-hidden md:p-4">
               <Desk key={project.id} project={project} />
@@ -528,16 +563,23 @@ function OpenFolder({
             <ProjectPage
               key={project.id}
               project={project}
-              delay={coverGone ? 0 : 0.7}
+              reveal={reveal}
               onClose={onClose}
             />
           </div>
 
-          {/* the cover swings open once, then disappears */}
-          {!coverGone && <Cover project={first} onDone={() => setCoverGone(true)} />}
+          {/* the cover: morphs up from the stack, then swings open once */}
+          {!coverGone && !reduce && (
+            <Cover
+              project={first}
+              swing={swing}
+              reduce={!!reduce}
+              onDone={() => setCoverGone(true)}
+            />
+          )}
         </div>
       </div>
-    </motion.div>
+    </div>
   )
 }
 
@@ -548,6 +590,7 @@ export default function Work() {
   const [leavingId, setLeavingId] = useState<string | null>(null)
   const sectionRef = useRef<HTMLElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const reduce = useReducedMotion()
   const open = WORK.find((p) => p.id === openId) ?? null
   const first = WORK[0]?.code ?? '01'
   const last = WORK[WORK.length - 1]?.code ?? '01'
@@ -555,15 +598,20 @@ export default function Work() {
   const scrollTop = () =>
     sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
-  // click a folder: it lifts, the others drop, then the folder opens
+  // click a folder: it lifts and stands upright, the others drop away,
+  // then it morphs into the open folder and the cover swings open
   const openFolder = (id: string) => {
     if (leavingId) return
-    setLeavingId(id)
     scrollTop()
+    if (reduce) {
+      setOpenId(id)
+      return
+    }
+    setLeavingId(id)
     timer.current = setTimeout(() => {
       setOpenId(id)
       setLeavingId(null)
-    }, 520)
+    }, 720)
   }
 
   const closeFolder = () => {
@@ -605,7 +653,7 @@ export default function Work() {
           </p>
         </div>
 
-        <AnimatePresence mode="wait">
+        <LayoutGroup id="work-folders">
           {open ? (
             <OpenFolder
               key="open"
@@ -616,7 +664,7 @@ export default function Work() {
           ) : (
             <FolderStack key="stack" leavingId={leavingId} onOpen={openFolder} />
           )}
-        </AnimatePresence>
+        </LayoutGroup>
       </div>
     </section>
   )

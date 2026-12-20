@@ -48,6 +48,23 @@
   --color-paperclip: var(--paperclip);
 }
 
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 5.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  /* SectionReveal: keep the layered sheet edge but skip the scroll motion. */
+  .section-sheet {
+    transform: none !important;
+    border-top-left-radius: 2.25rem !important;
+    border-top-right-radius: 2.25rem !important;
+  }
+}
+
 body {
   background: var(--ink);
   color: var(--paper);

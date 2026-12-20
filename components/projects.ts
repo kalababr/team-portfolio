@@ -21,7 +21,6 @@ export type WorkProject = {
   stamp: string
   receipt: { label: string; value: string }[]
   total: { label: string; value: string }
-  cover?: string // picture on the closed folder (defaults to images[0])
   images?: string[] // photos on the right page
   fit?: 'cover' | 'contain' // 'contain' suits phone screenshots
   links?: { label: string; href: string; download?: boolean }[]
@@ -54,7 +53,6 @@ const sample = (n: number, tone: FolderTone, kind: string, pictureCount: number)
       { label: 'Devices', value: 'TBD' },
     ],
     total: { label: 'Time to launch', value: 'TBD' },
-    cover: images[0],
     images,
     links: [
       { label: 'Visit live site', href: 'https://example.com' },

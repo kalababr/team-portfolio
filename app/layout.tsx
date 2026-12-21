@@ -34,8 +34,11 @@ const rony = localFont({
 })
 
 export const metadata: Metadata = {
-  title: 'Team name',
+  title: 'OddThree',
   description: 'Full-stack and mobile developers.',
+  icons: {
+    icon: '/brand-mark.png',
+  },
 }
 
 export default function RootLayout({

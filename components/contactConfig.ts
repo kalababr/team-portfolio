@@ -1,6 +1,6 @@
 // FAKE placeholders. Put your real details here.
 export const CONTACT = {
-  teamName: 'Team name',
+  teamName: 'OddThree',
   email: 'hello@example.com',
   telegram: 'https://t.me/yourhandle',
   upwork: 'https://www.upwork.com/',

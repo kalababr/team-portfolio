@@ -51,6 +51,16 @@
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 5.5rem;
+  scrollbar-color: var(--brand-lime) var(--ink);
+  scrollbar-width: thin;
+}
+
+html::-webkit-scrollbar { width: 10px; }
+html::-webkit-scrollbar-track { background: var(--ink); }
+html::-webkit-scrollbar-thumb {
+  background: var(--brand-lime);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
 }
 
 @media (prefers-reduced-motion: reduce) {

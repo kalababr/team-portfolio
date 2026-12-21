@@ -1,11 +1,23 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 import Image from 'next/image'
-import { LayoutGroup, motion, useReducedMotion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 import { WORK, type FolderTone, type WorkProject } from './projects'
 
 const EASE: [number, number, number, number] = [0.2, 0.8, 0.2, 1]
+
+type Rect = { left: number; top: number; width: number; height: number }
+type FlightStage = 'lift' | 'measuring' | 'fly'
+type FlightState = {
+  id: string
+  index: number
+  isFront: boolean
+  from: Rect
+  to?: Rect
+  stage: FlightStage
+}
 
 const TONE: Record<FolderTone, string> = {
   blue: 'bg-folder-blue text-white',
@@ -36,6 +48,59 @@ function useIsMobile(breakpoint = 768) {
   return mobile
 }
 
+/* ---------- Folder faces (shared by the stack, the flying folder and the cover) ---------- */
+
+function FolderCoverFace({ project }: { project: WorkProject }) {
+  return (
+    <>
+      <span className="paper-grain absolute inset-0" aria-hidden="true" />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-6 right-1 select-none font-title text-[9.5rem] leading-none opacity-15 md:text-[12.5rem]"
+      >
+        {project.code}
+      </span>
+      <span className="absolute inset-x-6 bottom-6 block">
+        <span className="inline-block rounded-2xl border-2 border-ink bg-paper-cream px-5 py-3 font-title text-4xl leading-none text-ink shadow-[4px_4px_0_0_#000] md:text-6xl">
+          {project.title}
+        </span>
+      </span>
+    </>
+  )
+}
+
+function FolderStackFace({ project, isFront }: { project: WorkProject; isFront: boolean }) {
+  return (
+    <>
+      <span className="paper-grain absolute inset-0" aria-hidden="true" />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-6 right-1 select-none font-title text-[9.5rem] leading-none opacity-15 md:text-[12.5rem]"
+      >
+        {project.code}
+      </span>
+
+      <span className="absolute inset-x-5 top-3 flex items-center justify-between gap-3 font-body text-[10px] uppercase tracking-[0.2em]">
+        <span className="rounded-full border-2 border-current/40 px-3 py-1">
+          Case {project.code} · {project.kind}
+        </span>
+        <span className="rounded-full border-2 border-current/40 px-3 py-1">{project.year}</span>
+      </span>
+
+      {isFront && (
+        <span className="absolute inset-x-5 bottom-6 flex items-end justify-between gap-6">
+          <span className="block rounded-2xl border-2 border-ink bg-paper-cream px-5 py-3 font-title text-4xl leading-none text-ink shadow-[4px_4px_0_0_#000] md:text-6xl">
+            {project.title}
+          </span>
+          <span className="hidden rounded-full border-2 border-ink bg-paper-cream px-3 py-1 font-body text-[11px] font-semibold uppercase tracking-[0.18em] text-ink shadow-[2px_2px_0_0_#000] md:block">
+            Pick a tab to open
+          </span>
+        </span>
+      )}
+    </>
+  )
+}
+
 /* ---------- Closed stack ---------- */
 
 function FolderStack({
@@ -43,7 +108,7 @@ function FolderStack({
   onOpen,
 }: {
   leavingId: string | null
-  onOpen: (id: string) => void
+  onOpen: (id: string, index: number, body: HTMLElement | null) => void
 }) {
   const n = WORK.length
   return (
@@ -59,7 +124,7 @@ function FolderStack({
       {WORK.map((p, i) => {
         const tabLeft = `${4 + (i % 6) * 15}%`
         const isFront = i === n - 1
-        // when one is clicked: it lifts and tilts, the others drop away
+        // when one is clicked: it lifts and turns (flying clone), the others drop away
         const state = leavingId ? (leavingId === p.id ? 'picked' : 'away') : 'rest'
 
         return (
@@ -73,19 +138,17 @@ function FolderStack({
             }}
             variants={{
               rest: { y: 0, opacity: 1, rotateX: 0, scale: 1 },
+              // the flying clone takes over from here in the same frame
               picked: {
-                y: [0, -58, -78],
-                opacity: 1,
-                rotateX: [0, -46, 0],
-                scale: [1, 1.03, 1.055],
-                transition: { duration: 0.72, times: [0, 0.42, 1], ease: EASE },
+                opacity: 0,
+                transition: { duration: 0 },
               },
               away: {
-                y: 150,
+                y: 88,
                 opacity: 0,
-                rotateX: -18,
-                scale: 0.96,
-                transition: { duration: 0.4, ease: EASE },
+                rotateX: -6,
+                scale: 0.97,
+                transition: { duration: 0.5, delay: Math.max(0, n - 1 - i) * 0.03, ease: [0.4, 0, 0.2, 1] },
               },
             }}
             initial={false}
@@ -93,7 +156,10 @@ function FolderStack({
           >
             <button
               type="button"
-              onClick={() => onOpen(p.id)}
+              onClick={(e) => {
+                const body = e.currentTarget.querySelector<HTMLElement>('.folder-body')
+                onOpen(p.id, i, body)
+              }}
               aria-label={`Open ${p.title}`}
               className="folder group pointer-events-none absolute inset-0 text-left"
             >
@@ -107,43 +173,100 @@ function FolderStack({
               </span>
 
               {/* body: colored folder with grain + a large index numeral */}
-              <motion.span
-                layout={leavingId === p.id}
-                layoutId={leavingId === p.id ? 'work-folder-shell' : undefined}
-                transition={{ layout: { duration: 0.62, ease: EASE } }}
+              <span
                 className={`folder-body pointer-events-auto absolute inset-x-0 bottom-0 block overflow-hidden rounded-2xl border-2 border-ink ${toneOf(p)}`}
                 style={{ height: BODY_H + 2 }}
               >
-                <span className="paper-grain absolute inset-0" aria-hidden="true" />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -bottom-6 right-1 select-none font-title text-[9.5rem] leading-none opacity-15 md:text-[12.5rem]"
-                >
-                  {p.code}
-                </span>
-
-                <span className="absolute inset-x-5 top-3 flex items-center justify-between gap-3 font-body text-[10px] uppercase tracking-[0.2em]">
-                  <span className="rounded-full border-2 border-current/40 px-3 py-1">
-                    Case {p.code} · {p.kind}
-                  </span>
-                  <span className="rounded-full border-2 border-current/40 px-3 py-1">{p.year}</span>
-                </span>
-
-                {isFront && (
-                  <span className="absolute inset-x-5 bottom-6 flex items-end justify-between gap-6">
-                    <span className="block rounded-2xl border-2 border-ink bg-paper-cream px-5 py-3 font-title text-4xl leading-none text-ink shadow-[4px_4px_0_0_#000] md:text-6xl">
-                      {p.title}
-                    </span>
-                    <span className="hidden rounded-full border-2 border-ink bg-paper-cream px-3 py-1 font-body text-[11px] font-semibold uppercase tracking-[0.18em] text-ink shadow-[2px_2px_0_0_#000] md:block">
-                      Pick a tab to open
-                    </span>
-                  </span>
-                )}
-              </motion.span>
+                <FolderStackFace project={p} isFront={isFront} />
+              </span>
             </button>
           </motion.div>
         )
       })}
+    </motion.div>
+  )
+}
+
+/* ---------- Flying folder: lifts off the stack, then unfolds into the open cover ---------- */
+
+function FlyingFolder({
+  flight,
+  project,
+  onAdvance,
+  onComplete,
+}: {
+  flight: FlightState
+  project: WorkProject
+  onAdvance: (next: 'measuring') => void
+  onComplete: () => void
+}) {
+  const lifted = flight.stage !== 'fly'
+  const flying = flight.stage === 'fly' && !!flight.to
+  const rect = flying ? flight.to! : flight.from
+
+  return (
+    <motion.div
+      className="pointer-events-none absolute z-50"
+      style={{ transformOrigin: '50% 50%' }}
+      initial={{
+        left: flight.from.left,
+        top: flight.from.top,
+        width: flight.from.width,
+        height: flight.from.height,
+        y: 0,
+        scale: 1,
+      }}
+      animate={{
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+        y: lifted ? -68 : 0,
+        scale: lifted ? 1.04 : 1,
+        filter: lifted
+          ? 'drop-shadow(0 24px 22px rgba(0, 0, 0, 0.26))'
+          : 'drop-shadow(0 0 0 rgba(0, 0, 0, 0))',
+      }}
+      transition={
+        flight.stage === 'lift'
+          ? { duration: 0.36, ease: EASE }
+          : flight.stage === 'measuring'
+            ? { duration: 0 }
+            : { duration: 0.58, ease: [0.22, 0.9, 0.24, 1] }
+      }
+      onAnimationComplete={() => {
+        if (flight.stage === 'lift') onAdvance('measuring')
+        else if (flight.stage === 'fly') onComplete()
+      }}
+    >
+      <span
+        className={`folder-body absolute inset-0 block overflow-hidden rounded-2xl border-2 border-ink ${toneOf(project)}`}
+      >
+        <motion.span
+          className="absolute inset-0 block"
+          animate={{ opacity: flying ? 0 : 1 }}
+          transition={{ duration: flying ? 0.34 : 0.18, ease: EASE }}
+        >
+          <FolderStackFace project={project} isFront={flight.isFront} />
+        </motion.span>
+        <motion.span
+          className="absolute inset-0 block"
+          animate={{ opacity: flying ? 1 : 0 }}
+          transition={{ duration: flying ? 0.34 : 0.18, ease: EASE }}
+        >
+          <FolderCoverFace project={project} />
+        </motion.span>
+      </span>
+
+      <motion.span
+        className={`folder-tab pointer-events-none absolute flex h-[44px] items-center gap-2 rounded-t-xl border-2 border-b-0 border-ink px-4 font-title text-[15px] ${toneOf(project)}`}
+        style={{ left: `${4 + (flight.index % 6) * 15}%`, top: -42 }}
+        animate={{ opacity: lifted ? 1 : 0 }}
+        transition={{ duration: lifted ? 0 : 0.2 }}
+      >
+        <span className="opacity-60">{project.code}</span>
+        <span>{project.title}</span>
+      </motion.span>
     </motion.div>
   )
 }
@@ -415,29 +538,39 @@ function Cover({
   project,
   swing,
   reduce,
+  visible,
+  measureRef,
   onDone,
 }: {
   project: WorkProject
   swing: boolean
   reduce: boolean
+  visible: boolean
+  measureRef: RefObject<HTMLSpanElement | null>
   onDone: () => void
 }) {
   return (
     <motion.span
-      layout
-      layoutId="work-folder-shell"
+      ref={measureRef}
       className="pointer-events-none absolute inset-0 z-30 block"
       style={{ transformOrigin: 'left center', transformStyle: 'preserve-3d' }}
       initial={false}
-      animate={swing ? { rotateY: -170, opacity: [1, 0.96, 0, 0] } : { rotateY: 0, opacity: 1 }}
+      animate={
+        !visible
+          ? { rotateY: 0, opacity: 0 }
+          : swing
+            ? { rotateY: -170, opacity: [1, 0.96, 0, 0] }
+            : { rotateY: 0, opacity: 1 }
+      }
       transition={{
-        layout: { duration: reduce ? 0 : 0.62, ease: EASE },
         rotateY: swing
-          ? { duration: reduce ? 0 : 0.95, delay: reduce ? 0 : 0.02, ease: [0.65, 0, 0.35, 1] }
+          ? { duration: reduce ? 0 : 0.9, delay: reduce ? 0 : 0.02, ease: [0.65, 0, 0.35, 1] }
           : { duration: 0 },
-        opacity: swing
-          ? { duration: reduce ? 0 : 0.95, delay: reduce ? 0 : 0.02, times: [0, 0.75, 0.92, 1] }
-          : { duration: 0 },
+        opacity: !visible
+          ? { duration: 0 }
+          : swing
+            ? { duration: reduce ? 0 : 0.9, delay: reduce ? 0 : 0.02, times: [0, 0.75, 0.92, 1] }
+            : { duration: 0 },
       }}
       onAnimationComplete={() => {
         if (swing) onDone()
@@ -448,18 +581,7 @@ function Cover({
         className={`absolute inset-0 block overflow-hidden rounded-2xl border-2 border-ink ${toneOf(project)}`}
         style={{ backfaceVisibility: 'hidden' }}
       >
-        <span className="paper-grain absolute inset-0" aria-hidden="true" />
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-6 right-1 select-none font-title text-[9.5rem] leading-none opacity-15 md:text-[12.5rem]"
-        >
-          {project.code}
-        </span>
-        <span className="absolute inset-x-6 bottom-6 block">
-          <span className="inline-block rounded-2xl border-2 border-ink bg-paper-cream px-5 py-3 font-title text-4xl leading-none text-ink shadow-[4px_4px_0_0_#000] md:text-6xl">
-            {project.title}
-          </span>
-        </span>
+        <FolderCoverFace project={project} />
       </span>
 
       {/* inside of the cover (seen while it swings) */}
@@ -475,32 +597,49 @@ function Cover({
 
 function OpenFolder({
   project,
+  active,
+  stageRef,
+  onCoverRect,
   onSelect,
   onClose,
 }: {
   project: WorkProject
+  active: boolean
+  stageRef: RefObject<HTMLDivElement | null>
+  onCoverRect: (rect: Rect) => void
   onSelect: (id: string) => void
   onClose: () => void
 }) {
   const [first] = useState(project) // the folder that was clicked
   const reduce = useReducedMotion()
-  const [morphDoneState, setMorphDoneState] = useState(false)
   const [swingState, setSwingState] = useState(false)
   const [revealState, setRevealState] = useState(false)
   const [coverGone, setCoverGone] = useState(false)
-  const morphDone = !!reduce || morphDoneState
-  const swing = !!reduce || swingState
-  const reveal = !!reduce || revealState
+  const coverRef = useRef<HTMLSpanElement>(null)
+  const measured = useRef(false)
+  const morphDone = !!reduce || active
+  const swing = !!reduce || (active && swingState)
+  const reveal = !!reduce || (active && revealState)
 
   useEffect(() => {
-    if (reduce) return
+    if (!active || reduce) return
     const timers = [
-      setTimeout(() => setMorphDoneState(true), 620),
-      setTimeout(() => setSwingState(true), 760),
-      setTimeout(() => setRevealState(true), 1020),
+      setTimeout(() => setSwingState(true), 180),
+      setTimeout(() => setRevealState(true), 420),
     ]
     return () => timers.forEach(clearTimeout)
-  }, [reduce])
+  }, [active, reduce])
+
+  useLayoutEffect(() => {
+    if (reduce || measured.current) return
+    const el = coverRef.current
+    const stage = stageRef.current
+    if (!el || !stage) return
+    measured.current = true
+    const r = el.getBoundingClientRect()
+    const s = stage.getBoundingClientRect()
+    onCoverRect({ left: r.left - s.left, top: r.top - s.top, width: r.width, height: r.height })
+  }, [onCoverRect, reduce, stageRef])
 
   return (
     <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
@@ -512,15 +651,15 @@ function OpenFolder({
         }`}
       >
         {WORK.map((p) => {
-          const active = p.id === project.id
+          const activeTab = p.id === project.id
           return (
             <button
               key={p.id}
               type="button"
               onClick={() => onSelect(p.id)}
-              aria-current={active ? 'true' : undefined}
+              aria-current={activeTab ? 'true' : undefined}
               className={`side-tab shrink-0 rounded-lg px-3 py-2 text-left font-title text-[13px] transition-transform duration-300 md:rounded-l-none md:rounded-r-xl md:py-3 ${toneOf(p)} ${
-                active ? 'md:translate-x-0' : 'md:-translate-x-3 md:hover:translate-x-0'
+                activeTab ? 'md:translate-x-0' : 'md:-translate-x-3 md:hover:translate-x-0'
               }`}
             >
               <span className="opacity-60">{p.code}</span> <span>{p.title}</span>
@@ -568,12 +707,14 @@ function OpenFolder({
             />
           </div>
 
-          {/* the cover: morphs up from the stack, then swings open once */}
+          {/* the cover: arrives from the flying folder, then swings open once */}
           {!coverGone && !reduce && (
             <Cover
               project={first}
               swing={swing}
               reduce={!!reduce}
+              visible={active}
+              measureRef={coverRef}
               onDone={() => setCoverGone(true)}
             />
           )}
@@ -587,9 +728,10 @@ function OpenFolder({
 
 export default function Work() {
   const [openId, setOpenId] = useState<string | null>(null)
-  const [leavingId, setLeavingId] = useState<string | null>(null)
+  const [openReady, setOpenReady] = useState(false)
+  const [flight, setFlight] = useState<FlightState | null>(null)
   const sectionRef = useRef<HTMLElement>(null)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
   const reduce = useReducedMotion()
   const open = WORK.find((p) => p.id === openId) ?? null
   const first = WORK[0]?.code ?? '01'
@@ -598,32 +740,54 @@ export default function Work() {
   const scrollTop = () =>
     sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
-  // click a folder: it lifts and stands upright, the others drop away,
-  // then it morphs into the open folder and the cover swings open
-  const openFolder = (id: string) => {
-    if (leavingId) return
+  // click a folder: it lifts, rotates to vertical, flies into the open-folder
+  // cover position, then the cover swings open (no disappearing gap in between)
+  const openFolder = (id: string, index: number, body: HTMLElement | null) => {
+    if (flight || openId) return
     scrollTop()
     if (reduce) {
       setOpenId(id)
+      setOpenReady(true)
       return
     }
-    setLeavingId(id)
-    timer.current = setTimeout(() => {
+    const stage = stageRef.current
+    if (!stage || !body) {
       setOpenId(id)
-      setLeavingId(null)
-    }, 720)
+      setOpenReady(true)
+      return
+    }
+    const r = body.getBoundingClientRect()
+    const s = stage.getBoundingClientRect()
+    setFlight({
+      id,
+      index,
+      isFront: index === WORK.length - 1,
+      stage: 'lift',
+      from: { left: r.left - s.left, top: r.top - s.top, width: r.width, height: r.height },
+    })
+  }
+
+  const advanceFlight = (next: 'measuring') => {
+    if (!flight || next !== 'measuring') return
+    setFlight({ ...flight, stage: 'measuring' })
+    setOpenId(flight.id)
+  }
+
+  const handleCoverRect = useCallback((rect: Rect) => {
+    setFlight((f) => (f && f.stage === 'measuring' ? { ...f, to: rect, stage: 'fly' } : f))
+  }, [])
+
+  const finishFlight = () => {
+    setFlight(null)
+    setOpenReady(true)
   }
 
   const closeFolder = () => {
     setOpenId(null)
+    setOpenReady(false)
+    setFlight(null)
     scrollTop()
   }
-
-  useEffect(() => {
-    return () => {
-      if (timer.current) clearTimeout(timer.current)
-    }
-  }, [])
 
   // Esc closes the open folder
   useEffect(() => {
@@ -653,18 +817,35 @@ export default function Work() {
           </p>
         </div>
 
-        <LayoutGroup id="work-folders">
+        <div ref={stageRef} className="relative">
           {open ? (
             <OpenFolder
               key="open"
               project={open}
+              active={openReady}
+              stageRef={stageRef}
+              onCoverRect={handleCoverRect}
               onSelect={(id) => setOpenId(id)}
               onClose={closeFolder}
             />
           ) : (
-            <FolderStack key="stack" leavingId={leavingId} onOpen={openFolder} />
+            <FolderStack key="stack" leavingId={flight?.id ?? null} onOpen={openFolder} />
           )}
-        </LayoutGroup>
+
+          {flight &&
+            (() => {
+              const project = WORK.find((p) => p.id === flight.id)
+              return project ? (
+                <FlyingFolder
+                  key="flying"
+                  flight={flight}
+                  project={project}
+                  onAdvance={advanceFlight}
+                  onComplete={finishFlight}
+                />
+              ) : null
+            })()}
+        </div>
       </div>
     </section>
   )
